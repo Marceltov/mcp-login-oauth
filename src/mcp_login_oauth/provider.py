@@ -41,7 +41,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from mcp_login_oauth.oidc import OidcClient, OidcError, OidcLogin, pkce_pair
-from mcp_login_oauth.pages import LoginField, dead_end_page, login_page
+from mcp_login_oauth.pages import LoginField, PageTheme, dead_end_page, login_page
 
 log = logging.getLogger("mcp_login_oauth")
 
@@ -74,7 +74,8 @@ class LoginOAuthProvider(OAuthProvider):
                  check_login: CheckLogin, token_prefix: str, on_revoke: OnRevoke | None = None,
                  verify_static: VerifyStatic | None = None, pending_ttl: int = 600, code_ttl: int = 300,
                  access_ttl: int = 3600, refresh_ttl: int = 30 * 24 * 3600, failed_login_delay: float = 1.0,
-                 max_login_attempts: int = 5, oidc: OidcLogin | None = None):
+                 max_login_attempts: int = 5, oidc: OidcLogin | None = None,
+                 theme: PageTheme | None = None):
         super().__init__(base_url=base_url,
                          client_registration_options=ClientRegistrationOptions(enabled=True),
                          revocation_options=RevocationOptions(enabled=True))
@@ -86,6 +87,7 @@ class LoginOAuthProvider(OAuthProvider):
         if not oidc and not self.fields:
             raise ValueError("a form login needs at least one field (or pass oidc= to sign in at a provider)")
         self.oidc = oidc
+        self.theme = theme
         self.oidc_client = OidcClient(oidc) if oidc else None
         self.check_login = check_login
         self._check_wants_client = _takes_two_arguments(check_login)
@@ -246,7 +248,7 @@ class LoginOAuthProvider(OAuthProvider):
         return Response(status_code=200)
 
     def _dead_end(self, heading: str, what: str, status: int, *, interrupted: bool = True) -> Response:
-        return dead_end_page(self.service_name, heading, what, status, interrupted=interrupted)
+        return dead_end_page(self.service_name, heading, what, status, interrupted=interrupted, theme=self.theme)
 
     def _expired(self) -> Response:
         return self._dead_end("Login link expired or already used",
@@ -272,7 +274,7 @@ class LoginOAuthProvider(OAuthProvider):
         def page(error: str = "", status: int = 200) -> Response:
             return login_page(service_name=self.service_name, fields=self.fields, pending_id=pending_id,
                               client_name=who.client_name, redirect_host=_host(redirect), error=error,
-                              status=status, oidc_name=self.oidc.name if self.oidc else None)
+                              status=status, oidc_name=self.oidc.name if self.oidc else None, theme=self.theme)
         return params, who, page
 
     async def _check(self, values: dict, who: LoginClient) -> dict:

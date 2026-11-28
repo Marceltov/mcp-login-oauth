@@ -1,6 +1,8 @@
 import re
 
-from mcp_login_oauth.pages import LoginField, dead_end_page, login_page
+import pytest
+
+from mcp_login_oauth.pages import LoginField, PageTheme, dead_end_page, login_page
 
 FIELDS = [LoginField("email", "Email", type="email", required=True),
           LoginField("one_time_password", "2FA code", autocomplete="one-time-code", inputmode="numeric")]
@@ -85,3 +87,48 @@ def test_error_is_announced_and_the_warning_stands_out():
 def test_dead_end_says_why_and_how_to_fix():
     html = dead_end_page("X", "Login link expired", "Links work once.", 400).body.decode()
     assert "<b>Why</b>" in html and "<b>Fix</b>" in html and "Login can&#x27;t continue" in html
+
+
+# -- PageTheme ----------------------------------------------------------------------------------
+
+SVG = "data:image/svg+xml;base64,PHN2Zy8+"
+
+
+def test_without_a_theme_the_page_is_unchanged():
+    assert page().body == page(theme=None).body == page(theme=PageTheme()).body
+
+
+def test_theme_overrides_variables_for_light_and_dark():
+    html = page(theme=PageTheme(light={"accent": "#0f172a", "font": "Inter, system-ui"}, dark={"accent": "#3b6cf0"})).body.decode()
+    assert ":root{--accent:#0f172a;--font:Inter, system-ui}" in html
+    assert "@media (prefers-color-scheme:dark){:root{--accent:#3b6cf0}}" in html
+    # The overrides come after the defaults, so they win.
+    assert html.index("--accent:#0f172a") > html.index("--accent:#2348a8")
+
+
+def test_theme_rejects_unknown_variables_and_unsafe_values():
+    with pytest.raises(ValueError, match="accnt"):
+        PageTheme(light={"accnt": "#000"})
+    for bad in ["#000;}body{display:none", "red</style><script>", "url(https://x)"]:
+        with pytest.raises(ValueError):
+            PageTheme(dark={"ink": bad})
+
+
+def test_logo_replaces_the_heading_text_visibly_but_not_for_screen_readers():
+    html = page(theme=PageTheme(logo=SVG, logo_ratio=598 / 166)).body.decode()
+    assert '<h1><span class="logo" aria-hidden="true"></span><span class="sr">InvoiceNinja</span></h1>' in html
+    assert f'mask:url("{SVG}")' in html and "aspect-ratio:3.6024" in html
+
+
+def test_logo_must_be_a_data_uri_with_a_ratio():
+    with pytest.raises(ValueError, match="data:"):
+        PageTheme(logo="https://example.com/logo.svg", logo_ratio=2)
+    with pytest.raises(ValueError, match="logo_ratio"):
+        PageTheme(logo=SVG)
+    with pytest.raises(ValueError):
+        PageTheme(logo='data:image/svg+xml;base64,")}body{x', logo_ratio=2)
+
+
+def test_dead_end_pages_carry_the_theme():
+    html = dead_end_page("InvoiceNinja", "Gone", "Link expired.", 400, theme=PageTheme(light={"bg": "#fff"})).body.decode()
+    assert ":root{--bg:#fff}" in html
