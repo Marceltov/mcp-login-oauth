@@ -23,6 +23,14 @@ items:
       Fetch and validate the document (HTTPS only, size and time limits), take its `redirect_uris`, cache it within limits, and advertise support in the metadata. Dynamic registration stays.
 
   # ---- done, newest first ----------------------------------------------------------------------------------------------
+  - id: page-theme
+    status: done
+    date: 2026-11-28
+    icon: palette-outline
+    title: v0.6.0, the service's own design on the login page
+    summary: "`PageTheme` sets colours, fonts and a logo; a field can show an icon, a link, the way there in the UI and what its value needs."
+    links: []
+
   - id: pass-access-token
     status: done
     date: 2026-11-19

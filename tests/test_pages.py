@@ -132,3 +132,32 @@ def test_logo_must_be_a_data_uri_with_a_ratio():
 def test_dead_end_pages_carry_the_theme():
     html = dead_end_page("InvoiceNinja", "Gone", "Link expired.", 400, theme=PageTheme(light={"bg": "#fff"})).body.decode()
     assert ":root{--bg:#fff}" in html
+
+
+def test_a_field_says_where_its_value_comes_from():
+    field = LoginField("token", "API token", icon="key", link=("Open MailFlow", "https://mail.example.org/?a=1&b=2"),
+                       path=("Settings", "<Security>"), bullets=("Scopes", ("read", "draft")))
+    html = page(fields=[field]).body.decode()
+    assert ('<a href="https://mail.example.org/?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">'
+            "Open MailFlow") in html
+    assert "<span>&lt;Security&gt;</span>" in html
+    assert "<li>read</li><li>draft</li>" in html
+    assert html.index('<label for="f-token">') < html.index("Open MailFlow") < html.index("Settings") < html.index(
+        "Scopes") < html.index('name="token"')
+    assert 'aria-describedby="f-token-path f-token-bullets"' in html
+    assert "→" not in html and "↗" not in html  # arrows are icons, never characters
+    assert html.count('aria-hidden="true" viewBox') >= 5  # key, link, path, scopes, button
+
+
+def test_field_icon_and_link_are_checked():
+    with pytest.raises(ValueError):
+        LoginField("token", "API token", icon="rocket")
+    with pytest.raises(ValueError):
+        LoginField("token", "API token", link=("x", "javascript:alert(1)"))
+
+
+def test_a_colour_logo_is_drawn_as_is_beside_the_name():
+    logo = "data:image/svg+xml;base64,PHN2Zy8+"
+    html = page(theme=PageTheme(logo=logo, logo_ratio=1, logo_tint=False, logo_name=True)).body.decode()
+    assert f'<img class="logo" src="{logo}" alt="">' in html and "mask:" not in html
+    assert '<span class="brand">' in html and '<span class="sr">' not in html

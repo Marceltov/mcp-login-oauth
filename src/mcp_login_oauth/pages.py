@@ -5,8 +5,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from html import escape
 from typing import Literal
+from urllib.parse import urlsplit
 
 from starlette.responses import HTMLResponse
+
+from mcp_login_oauth.icons import FIELD_ICONS, FieldIcon, icon
 
 # Cobalt on ink, the docs site's colours; light and dark follow the browser. No JavaScript, no web fonts and
 # nothing loaded from elsewhere: the page sits in an OAuth flow and stands on its own.
@@ -34,9 +37,20 @@ _STYLE = (
     ".warn{color:var(--ink);font-weight:600}"
     ".error{margin:0 0 1.25rem;padding:.7rem .9rem;border-radius:var(--radius-sm);border-left:3px solid var(--danger);"
     "background:var(--danger-bg);color:var(--danger);font-weight:500}"
-    "form{margin:1.25rem 0 0}label{display:block;margin:0 0 1rem;font-weight:600;font-size:.94rem}"
-    ".hint{margin:0 0 .35rem;font-size:.88rem;color:var(--muted)}"
-    "input{display:block;width:100%;margin-top:.35rem;padding:.65rem .8rem;font:inherit;font-weight:400;"
+    "form{margin:1.5rem 0 0}.field{margin:0 0 1.5rem}details .field{margin-bottom:1rem}"
+    ".icon{flex:none;width:1em;height:1em;vertical-align:-.125em}"
+    ".head{display:flex;gap:1rem;justify-content:space-between;align-items:center;flex-wrap:wrap;margin:0 0 .5rem}"
+    "label{display:inline-flex;gap:.45rem;align-items:center;font-weight:600;font-size:.94rem}"
+    "label .icon{color:var(--accent)}"
+    ".head a{display:inline-flex;gap:.25rem;align-items:center;font-size:.88rem;font-weight:600;color:var(--accent);"
+    "text-underline-offset:.15em}"
+    ".hint,.path,.bullets{margin:0 0 .6rem;font-size:.88rem;color:var(--muted)}"
+    ".path{display:flex;flex-wrap:wrap;gap:.3rem;align-items:center}.path .icon{color:var(--muted)}"
+    ".path span{color:var(--ink);font-weight:500}"
+    ".bullets p{display:flex;gap:.45rem;align-items:center;margin:0 0 .2rem}"
+    ".bullets ul{margin:0;padding-left:2.4rem;color:var(--ink)}.bullets li{margin:.1rem 0}"
+    ".bullets li::marker{color:var(--accent)}"
+    "input{display:block;width:100%;margin-top:.85rem;padding:.65rem .8rem;font:inherit;font-weight:400;"
     "color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:var(--radius-sm)}"
     "input:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px;"
     "border-color:var(--accent)}"
@@ -47,12 +61,14 @@ _STYLE = (
     'summary::before{content:"";flex:none;display:inline-block;width:.45em;height:.45em;margin-bottom:.12em;'
     "border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .15s}"
     "details[open] summary{margin-bottom:.85rem}details[open] summary::before{transform:rotate(45deg)}"
-    "button{width:100%;margin-top:.25rem;padding:.75rem 1rem;font:inherit;font-weight:600;line-height:1.2;"
+    "button{display:flex;gap:.5rem;align-items:center;justify-content:center;width:100%;margin-top:.25rem;"
+    "padding:.75rem 1rem;font:inherit;font-weight:600;line-height:1.2;"
     "color:var(--on-accent);background:var(--accent);border:0;border-radius:var(--radius-sm);cursor:pointer}"
     "button:hover{background:var(--accent-hover)}"
     ".steps p{padding-left:.9rem;border-left:2px solid var(--hair)}"
     ".steps b{display:block;font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}"
     ".logo{display:block;height:var(--logo-height);max-width:100%;background:var(--ink)}"
+    "img.logo{background:none}.brand{display:flex;gap:.75rem;align-items:center}"
     ".sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}"
     "@media (prefers-reduced-motion:reduce){summary::before{transition:none}}"
 )
@@ -75,12 +91,16 @@ class PageTheme:
     when the browser prefers dark, on top of `light`. Fonts, radii and the logo's height are set in `light` and hold
     for both. `logo` is a monochrome logo as a `data:image/...;base64,` URI, drawn in the ink colour so it follows light
     and dark, in place of the service name (which stays the heading for screen readers); `logo_ratio` is its width
-    divided by its height. The page still loads nothing from elsewhere."""
+    divided by its height. A logo in colour (an app icon) sets `logo_tint=False` and is drawn as it is; `logo_name=True`
+    shows the service name beside the logo instead of only to screen readers. The page still loads nothing from
+    elsewhere."""
 
     light: Mapping[str, str] = field(default_factory=dict)
     dark: Mapping[str, str] = field(default_factory=dict)
     logo: str | None = None
     logo_ratio: float | None = None
+    logo_tint: bool = True
+    logo_name: bool = False
 
     def __post_init__(self):
         for scheme in (self.light, self.dark):
@@ -101,7 +121,9 @@ class PageTheme:
             css += ":root{" + ";".join(f"--{k}:{v}" for k, v in self.light.items()) + "}"
         if self.dark:
             css += "@media (prefers-color-scheme:dark){:root{" + ";".join(f"--{k}:{v}" for k, v in self.dark.items()) + "}}"
-        if self.logo:
+        if self.logo and not self.logo_tint:
+            css += f".logo{{aspect-ratio:{self.logo_ratio:.4f}}}"
+        elif self.logo:
             mask = f'url("{self.logo}") left center/contain no-repeat'
             css += f".logo{{aspect-ratio:{self.logo_ratio:.4f};-webkit-mask:{mask};mask:{mask}}}"
         return css
@@ -113,7 +135,12 @@ class LoginField:
 
     `hint` is a sentence shown above the input. Fields with the same `group` go into one collapsed
     section, titled by the group, after the ungrouped fields: an alternative way to log in that most
-    people don't need, such as an API token for single-sign-on accounts."""
+    people don't need, such as an API token for single-sign-on accounts.
+
+    Where the value comes from: `icon` (key, lock, user or mail) stands before the label; `link` is a
+    `(text, url)` pair on the label's line, opening in a new tab; `path` is the way there in the service's
+    UI, e.g. `("Settings", "Security", "API tokens")`; `bullets` is a `(label, items)` list of what the value
+    needs, e.g. `("Scopes", ("read", "draft"))`."""
 
     name: str
     label: str
@@ -123,12 +150,27 @@ class LoginField:
     inputmode: str | None = None
     hint: str | None = None
     group: str | None = None
+    icon: FieldIcon | None = None
+    link: tuple[str, str] | None = None
+    path: tuple[str, ...] = ()
+    bullets: tuple[str, tuple[str, ...]] | None = None
+
+    def __post_init__(self):
+        if self.icon is not None and self.icon not in FIELD_ICONS:
+            raise ValueError(f"LoginField.icon must be one of {', '.join(sorted(FIELD_ICONS))}, not {self.icon!r}")
+        if self.link and urlsplit(self.link[1]).scheme not in ("https", "http"):
+            raise ValueError(f"LoginField.link must be an http(s) URL, not {self.link[1]!r}")
 
 
 def _page(service_name: str, eyebrow: str, inner: str, status: int, theme: PageTheme | None = None) -> HTMLResponse:
     e = escape(service_name)
     style = _STYLE + (theme.css() if theme else "")
-    heading = f'<span class="logo" aria-hidden="true"></span><span class="sr">{e}</span>' if theme and theme.logo else e
+    heading = e
+    if theme and theme.logo:
+        logo = (f'<img class="logo" src="{escape(theme.logo)}" alt="">' if not theme.logo_tint
+                else '<span class="logo" aria-hidden="true"></span>')
+        heading = (f'<span class="brand">{logo}<span>{e}</span></span>' if theme.logo_name
+                   else f'{logo}<span class="sr">{e}</span>')
     body = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f"<title>{e} login</title><style>{style}</style></head><body>"
@@ -138,17 +180,35 @@ def _page(service_name: str, eyebrow: str, inner: str, status: int, theme: PageT
 
 
 def _input(field: LoginField, first: bool) -> str:
-    attrs = [f'name="{escape(field.name)}"', f'type="{field.type}"']
+    fid = escape(f"f-{field.name}")
+    attrs = [f'id="{fid}"', f'name="{escape(field.name)}"', f'type="{field.type}"']
     if field.required:
         attrs.append("required")
     if field.autocomplete:
         attrs.append(f'autocomplete="{escape(field.autocomplete)}"')
     if field.inputmode:
         attrs.append(f'inputmode="{escape(field.inputmode)}"')
+    parts = [p for p, on in (("hint", field.hint), ("path", field.path), ("bullets", field.bullets)) if on]
+    if parts:
+        attrs.append(f'aria-describedby="{" ".join(f"{fid}-{p}" for p in parts)}"')
     if first:
         attrs.append("autofocus")
-    hint = f'<p class="hint">{escape(field.hint)}</p>' if field.hint else ""
-    return f"{hint}<label>{escape(field.label)} <input {' '.join(attrs)}></label>"
+    label = (icon(field.icon) if field.icon else "") + escape(field.label)
+    link = ""
+    if field.link:
+        text, url = field.link
+        link = (f'<a href="{escape(url)}" target="_blank" rel="noopener noreferrer">{escape(text)}'
+                f"{icon('arrow-up-right')}</a>")
+    about = f'<p class="hint" id="{fid}-hint">{escape(field.hint)}</p>' if field.hint else ""
+    if field.path:
+        steps = icon("chevron-right").join(f"<span>{escape(step)}</span>" for step in field.path)
+        about += f'<p class="path" id="{fid}-path">{icon("mouse-pointer-click")}{steps}</p>'
+    if field.bullets:
+        title, items = field.bullets
+        about += (f'<div class="bullets" id="{fid}-bullets"><p>{icon("shield-check")}{escape(title)}</p>'
+                  f"<ul>{''.join(f'<li>{escape(i)}</li>' for i in items)}</ul></div>")
+    return (f'<div class="field"><div class="head"><label for="{fid}">{label}</label>{link}</div>'
+            f"{about}<input {' '.join(attrs)}></div>")
 
 
 def _inputs(fields: Sequence[LoginField]) -> str:
@@ -173,7 +233,7 @@ def login_page(*, service_name: str, fields: Sequence[LoginField], pending_id: s
     continues at that provider."""
     err = f'<p class="error" role="alert">{escape(error)}</p>' if error else ""
     inputs = _inputs(fields)
-    button = f"Continue with {escape(oidc_name)}" if oidc_name else "Authorize"
+    button = icon("log-in") + (f"Continue with {escape(oidc_name)}" if oidc_name else "Authorize")
     return _page(service_name, "Sign in",
                  f'{err}<p class="consent"><b>{escape(client_name)}</b> wants access to your {escape(service_name)}. '
                  f'After login you will be sent to <b class="host">{escape(redirect_host)}</b>. '
