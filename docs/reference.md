@@ -2,7 +2,7 @@
 
 ```python
 from mcp_login_oauth import (BearerPrefixMiddleware, LoginClient, LoginField, LoginOAuthProvider,
-                             LoginRejected, OidcLogin, build_store)
+                             LoginRejected, OidcLogin, PageTheme, build_store)
 ```
 
 ## `LoginOAuthProvider`
@@ -15,6 +15,7 @@ The FastMCP auth provider: pass it as `FastMCP(..., auth=...)`.
 | `store` | Where clients, login links, codes and tokens live; usually `build_store(...)`. |
 | `service_name` | Shown on the login page ("Log in to Trilium Notes"). |
 | `fields` | The login form, a list of `LoginField`. Empty with `oidc`. |
+| `theme` | Optional: the login pages in the service's own design (`PageTheme`, below). |
 | `oidc` | Optional: sign in at an OpenID Connect provider instead of a form (`OidcLogin`, below). |
 | `check_login` | Turns the submitted form into the grant (below). |
 | `token_prefix` | Prefix of every code and token this server issues, e.g. `"tmcp_"`. |
@@ -38,7 +39,7 @@ Tools read the grant from the access token: `get_access_token().claims["grant"]`
 
 ```python
 LoginField(name, label, type="text", required=False, autocomplete=None, inputmode=None,
-           hint=None, group=None)
+           hint=None, group=None, icon=None, link=None, path=(), bullets=None)
 ```
 
 `type` is `text`, `password` or `email`. `hint` is a sentence shown above the input. Fields with the same `group` go into one collapsed section titled by the group, after the other fields. Use it for a way to log in that most people don't need:
@@ -52,6 +53,34 @@ fields = [
                group="Signed in through single sign-on, with no Paperless password?",
                hint="Paste the API token from My Profile in Paperless instead, and leave the fields above empty."),
 ]
+```
+
+Four optional parts say where the value comes from, so nobody has to look it up:
+
+| Argument | Shown |
+|---|---|
+| `icon` | `"key"`, `"lock"`, `"user"` or `"mail"`, before the label |
+| `link` | `(text, url)` on the label's line, opening in a new tab; only `http(s)` |
+| `path` | The way there in the service's UI, e.g. `("Settings", "Security", "API tokens")`, with chevrons between the steps |
+| `bullets` | `(label, items)`, a list of what the value needs, e.g. `("Scopes", ("read", "draft"))` |
+
+The icons are [Lucide](https://lucide.dev)'s, inline: the page still loads nothing from elsewhere.
+
+## `PageTheme`
+
+```python
+PageTheme(light={}, dark={}, logo=None, logo_ratio=None, logo_tint=True, logo_name=False)
+```
+
+The login and dead-end pages in the service's own design. `light` and `dark` set the page's CSS variables (`THEME_VARIABLES`, without the leading `--`: `accent`, `accent-hover`, `ink`, `muted`, `line`, `hair`, `bg`, `card`, `field`, `danger`, `danger-bg`, `focus`, `on-accent`, `font`, `font-heading`, `font-eyebrow`, `radius`, `radius-sm`, `logo-height`); `dark` applies on top of `light` when the browser prefers dark. Values are plain CSS values: no `;`, braces, angle brackets or `url()`. The button's text is white in light mode and dark in dark mode, so pick accents with 4.5:1 against it.
+
+`logo` is a `data:image/...;base64,` URI and `logo_ratio` its width divided by its height. By default it is a monochrome wordmark, drawn in the ink colour so it follows light and dark, in place of the service name (which stays the heading for screen readers). An app icon in colour sets `logo_tint=False` (drawn as it is) and `logo_name=True` (the name beside it).
+
+```python
+font = '"DM Sans", system-ui, sans-serif'
+PageTheme(light={"accent": "#5340d6", "accent-hover": "#3f2fb0", "focus": "#5340d6", "font": font, "font-heading": font},
+          dark={"accent": "#9b82ff", "accent-hover": "#b9a8ff", "focus": "#9b82ff"},
+          logo="data:image/svg+xml;base64,…", logo_ratio=1, logo_tint=False, logo_name=True)
 ```
 
 ## `build_store`

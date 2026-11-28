@@ -110,3 +110,11 @@ def test_page_shows_the_real_redirect_host(app_factory):
                   follow_redirects=False)
         page = c.get(r.headers["location"]).text
     assert '<b class="host">localhost:9</b>' in page and "claude.ai@" not in page
+
+
+def test_the_providers_theme_reaches_the_form_and_the_dead_ends(app_factory):
+    from mcp_login_oauth import PageTheme
+
+    http = app_factory(theme=PageTheme(light={"accent": "#0f172a"}))
+    assert ":root{--accent:#0f172a}" in http.get("/login", params={"id": start(http)}).text
+    assert ":root{--accent:#0f172a}" in http.get("/login", params={"id": "unknown"}).text
