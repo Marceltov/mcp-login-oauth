@@ -1,5 +1,10 @@
 # mcp-login-oauth
 
+> **This library is now part of [Sesamcp](https://github.com/Marceltov/sesamcp)** ([documentation](https://sesamcp.marceltov.de/)) and gets no more releases.
+> Use `sesamcp` in its place: the same sign-in as a library, and a service that needs no code.
+> Before you switch, read two things: Sesamcp is AGPL-3.0 with a commercial licence as the alternative, while this
+> package was and stays MIT; and it does not read the logins stored here, so every client signs in once more.
+
 OAuth 2.1 browser login for [FastMCP](https://gofastmcp.com) servers that sit in front of another
 service. Clients that can't send a token header, such as claude.ai, the Claude desktop and mobile apps,
 log in once with a form. The form is checked by the service behind the server, for example a Trilium
